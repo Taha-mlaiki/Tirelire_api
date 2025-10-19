@@ -1,71 +1,58 @@
-import Payment from '../models/Payment.js';
+import { stripe } from '../config/stripe.js';
+import PaymentRepository from '../repositories/PaymentRepository.js';
+import RotationService from './RotationService.js';
 import { Group } from '../models/Group.js';
-import stripe from '../config/stripe.js';
+import { User } from '../models/User.js';
 
-export class PaymentService {
-  // 1. Create a payment intent
-  async createPaymentIntent(groupId, payerId, amount) {
+export default class PaymentService {
+  constructor() {
+    this.paymentRepository = new PaymentRepository();
+    this.rotationService = new RotationService();
+  }
+
+  async initiatePayment({ groupId, payerId }) {
     const group = await Group.findById(groupId);
     if (!group) throw new Error('Group not found');
 
-    if (amount !== group.paymentAmount) throw new Error('Invalid payment amount');
+    const payer = await User.findById(payerId);
+    if (!payer) throw new Error('User not found');
 
     const paymentIntent = await stripe.paymentIntents.create({
-      amount: amount * 100, // Stripe expects amount in cents
+      amount: group.paymentAmount * 100, // in cents
       currency: 'usd',
-      metadata: {
-        groupId,
-        payerId,
-        round: group.currentRound,
-      },
+      metadata: { groupId, payerId },
     });
 
-    // Save payment in DB with pending status
-    const payment = new Payment({
+    const payment = await this.paymentRepository.create({
       group: groupId,
       payer: payerId,
-      round: group.currentRound,
-      amount,
-      paymentHash: paymentIntent.id,
-      status: 'pending',
+      amount: group.paymentAmount,
+      stripePaymentIntentId: paymentIntent.id,
     });
 
-    await payment.save();
-    return { payment, clientSecret: paymentIntent.client_secret };
+    return {
+      clientSecret: paymentIntent.client_secret,
+      payment,
+    };
   }
 
-  // 2. Verify payment after Stripe webhook
-  async verifyPayment(stripePaymentIntentId) {
-    const payment = await Payment.findOne({ paymentHash: stripePaymentIntentId });
-    if (!payment) throw new Error('Payment not found');
+  async confirmPayment(paymentIntentId) {
+    const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    if (paymentIntent.status !== 'succeeded') throw new Error('Payment not completed');
 
-    // Update status
-    payment.status = 'verified';
+    const payment = await this.paymentRepository.findByIntentId(paymentIntentId);
+    if (!payment) throw new Error('Payment record not found');
+
+    payment.status = 'completed';
     await payment.save();
 
-    // Check if all members have paid
-    const group = await Group.findById(payment.group);
-    const totalPayments = await Payment.countDocuments({
-      group: group._id,
-      round: group.currentRound,
-      status: 'verified',
-    });
+    // 🔁 After successful payment, move to the next rotation round
+    const rotationResult = await this.rotationService.processNextRound(payment.group._id);
 
-    if (totalPayments === group.members.length) {
-      await this.rotateRound(group);
-      // Optionally: trigger payout to the selected member
-    }
-
-    return payment;
-  }
-
-  async rotateRound(group) {
-    if (group.currentRound >= group.totalRounds) {
-      group.status = 'completed';
-    } else {
-      group.currentRound += 1;
-    }
-    await group.save();
-    return group;
+    return {
+      message: 'Payment confirmed and next round processed',
+      payment,
+      rotationResult,
+    };
   }
 }

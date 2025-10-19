@@ -10,7 +10,8 @@ import authRoutes from './routes/auth.routes.js';
 import chatRoutes from './routes/chat.routes.js';
 import ticketRoutes from './routes/ticket.routes.js';
 import kycRoutes from './routes/kyc.routes.js';
-// import paymentRoutes from './routes/payment.routes.js';
+import rotationRoutes from './routes/rotation.routes.js';
+import paymentRoutes from './routes/payment.routes.js';
 
 dotenv.config();
 
@@ -28,9 +29,8 @@ app.use('/api/tickets', ticketRoutes);
 // Routes
 app.use('/api/kyc', kycRoutes);
 
-// app.use('/payments', paymentRoutes);
-// app.use('/stripe', stripeWebhookRoutes); // webhook route, no auth
-// Middleware global d’erreur
+app.use('/api/payments', paymentRoutes);
+app.use('/api/rotations', rotationRoutes);
 
 app.use(ErrorMiddleware.handle);
 

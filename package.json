@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch ./src/app.js",
+    "start": "node ./src/app.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "lint": "eslint . --ext .js",
     "lint:fix": "eslint . --ext .js --fix",
